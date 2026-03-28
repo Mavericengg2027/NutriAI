@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Api
-  version: 0.1.0
-  description: NutriAI API specification
+  version: 0.2.0
+  description: NutriAI Smart Health API
 servers:
   - url: /api
     description: Base API path
@@ -10,14 +10,15 @@ tags:
   - name: health
     description: Health operations
   - name: prediction
-    description: Disease prediction and food recommendations
+    description: Disease prediction and recommendations
+  - name: chat
+    description: AI chat interface
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -29,27 +30,62 @@ paths:
     post:
       operationId: predictDisease
       tags: [prediction]
-      summary: Predict disease and get food recommendations
-      description: Takes symptom inputs and returns disease prediction with food recommendations
+      summary: Predict diseases and get personalized diet recommendations
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/SymptomInput"
+              $ref: "#/components/schemas/PredictRequest"
       responses:
         "200":
-          description: Prediction result with food recommendations
+          description: Prediction result
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PredictionResult"
+                $ref: "#/components/schemas/PredictResponse"
         "400":
           description: Invalid input
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /follow-up:
+    post:
+      operationId: getFollowUpQuestions
+      tags: [prediction]
+      summary: Get dynamic follow-up questions based on selected symptoms
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FollowUpRequest"
+      responses:
+        "200":
+          description: Follow-up questions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FollowUpResponse"
+  /chat:
+    post:
+      operationId: chatWithAI
+      tags: [chat]
+      summary: Chat with the NutriAI assistant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatRequest"
+      responses:
+        "200":
+          description: AI chat response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatResponse"
 components:
   schemas:
     HealthStatus:
@@ -59,56 +95,188 @@ components:
           type: string
       required:
         - status
-    SymptomInput:
+    PredictRequest:
       type: object
       properties:
-        fever:
+        symptoms:
+          type: array
+          items:
+            type: string
+          description: List of selected symptoms
+        description:
+          type: string
+          description: Free-text symptom description
+        answers:
+          type: object
+          additionalProperties: true
+          description: Answers to follow-up questions
+        age:
           type: integer
-          minimum: 0
-          maximum: 1
-          description: Whether the patient has fever (0 = No, 1 = Yes)
-        cough:
-          type: integer
-          minimum: 0
-          maximum: 1
-          description: Whether the patient has cough (0 = No, 1 = Yes)
-        fatigue:
-          type: integer
-          minimum: 0
-          maximum: 1
-          description: Whether the patient has fatigue (0 = No, 1 = Yes)
-        headache:
-          type: integer
-          minimum: 0
-          maximum: 1
-          description: Whether the patient has headache (0 = No, 1 = Yes)
+          nullable: true
+        gender:
+          type: string
+          nullable: true
+        weight:
+          type: number
+          nullable: true
       required:
-        - fever
-        - cough
-        - fatigue
-        - headache
-    PredictionResult:
+        - symptoms
+    FollowUpRequest:
+      type: object
+      properties:
+        symptoms:
+          type: array
+          items:
+            type: string
+      required:
+        - symptoms
+    FollowUpResponse:
+      type: object
+      properties:
+        questions:
+          type: array
+          items:
+            $ref: "#/components/schemas/FollowUpQuestion"
+      required:
+        - questions
+    FollowUpQuestion:
+      type: object
+      properties:
+        id:
+          type: string
+        question:
+          type: string
+        type:
+          type: string
+          enum: [select, text, number]
+        options:
+          type: array
+          items:
+            type: string
+          nullable: true
+      required:
+        - id
+        - question
+        - type
+    PredictResponse:
+      type: object
+      properties:
+        predictions:
+          type: array
+          items:
+            $ref: "#/components/schemas/DiseasePrediction"
+        top_disease:
+          type: string
+        severity:
+          type: string
+          enum: [Mild, Moderate, Severe]
+        precautions:
+          type: array
+          items:
+            type: string
+        diet:
+          $ref: "#/components/schemas/DietPlan"
+        remedies:
+          type: array
+          items:
+            type: string
+          description: Indian home remedies
+      required:
+        - predictions
+        - top_disease
+        - severity
+        - precautions
+        - diet
+        - remedies
+    DiseasePrediction:
       type: object
       properties:
         disease:
           type: string
-          description: Predicted disease name
         confidence:
+          type: string
+          enum: [High, Medium, Low]
+        confidence_pct:
           type: number
-          description: Prediction confidence percentage
-        foods:
-          type: array
-          items:
-            type: string
-          description: Recommended foods for the predicted disease
         description:
           type: string
-          description: Brief description of the disease
       required:
         - disease
         - confidence
-        - foods
+        - confidence_pct
         - description
+    DietPlan:
+      type: object
+      properties:
+        morning:
+          type: array
+          items:
+            type: string
+        lunch:
+          type: array
+          items:
+            type: string
+        dinner:
+          type: array
+          items:
+            type: string
+        snacks:
+          type: array
+          items:
+            type: string
+        avoid:
+          type: array
+          items:
+            type: string
+        hydration:
+          type: array
+          items:
+            type: string
+      required:
+        - morning
+        - lunch
+        - dinner
+        - snacks
+        - avoid
+        - hydration
+    ChatRequest:
+      type: object
+      properties:
+        message:
+          type: string
+        history:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatMessage"
+          nullable: true
+      required:
+        - message
+    ChatMessage:
+      type: object
+      properties:
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+      required:
+        - role
+        - content
+    ChatResponse:
+      type: object
+      properties:
+        reply:
+          type: string
+        detected_symptoms:
+          type: array
+          items:
+            type: string
+        suggest_full_analysis:
+          type: boolean
+      required:
+        - reply
+        - detected_symptoms
+        - suggest_full_analysis
     ErrorResponse:
       type: object
       properties:

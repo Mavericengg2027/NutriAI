@@ -11,51 +11,91 @@
   --color-card-foreground: hsl(var(--card-foreground));
   --color-primary: hsl(var(--primary));
   --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
   --color-muted: hsl(var(--muted));
   --color-muted-foreground: hsl(var(--muted-foreground));
   --color-border: hsl(var(--border));
   --color-destructive: hsl(var(--destructive));
   --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-ring: hsl(var(--ring));
 }
 
 :root {
-  /* Soft Green Health Theme */
-  --background: 140 33% 98%;
-  --foreground: 158 40% 12%;
+  /* Soft Green Health Theme - Premium & Modern */
+  --background: 144 38% 98%;
+  --foreground: 158 45% 12%;
+  
   --card: 0 0% 100%;
-  --card-foreground: 158 40% 12%;
-  --primary: 158 64% 42%;
+  --card-foreground: 158 45% 12%;
+  
+  --primary: 158 64% 38%;
   --primary-foreground: 0 0% 100%;
-  --muted: 158 20% 94%;
-  --muted-foreground: 158 20% 40%;
-  --border: 158 20% 88%;
+  
+  --secondary: 150 40% 90%;
+  --secondary-foreground: 158 64% 30%;
+  
+  --muted: 144 25% 94%;
+  --muted-foreground: 158 20% 45%;
+  
+  --border: 158 20% 86%;
+  --ring: 158 64% 38%;
+  
   --destructive: 0 84% 60%;
   --destructive-foreground: 0 0% 100%;
 }
 
 .dark {
-  --background: 158 40% 8%;
-  --foreground: 140 33% 98%;
-  --card: 158 40% 10%;
-  --card-foreground: 140 33% 98%;
-  --primary: 158 64% 42%;
+  --background: 158 45% 6%;
+  --foreground: 144 38% 96%;
+  
+  --card: 158 45% 9%;
+  --card-foreground: 144 38% 96%;
+  
+  --primary: 158 60% 45%;
   --primary-foreground: 0 0% 100%;
-  --muted: 158 30% 15%;
-  --muted-foreground: 158 20% 70%;
-  --border: 158 30% 18%;
+  
+  --secondary: 158 40% 15%;
+  --secondary-foreground: 150 40% 90%;
+  
+  --muted: 158 35% 14%;
+  --muted-foreground: 158 20% 65%;
+  
+  --border: 158 35% 16%;
+  --ring: 158 60% 45%;
+  
   --destructive: 0 84% 60%;
   --destructive-foreground: 0 0% 100%;
 }
 
 @layer base {
+  * {
+    @apply border-border;
+  }
   body {
-    @apply bg-background text-foreground antialiased font-sans;
-    /* Soft pattern overlay for extra texture */
+    @apply bg-background text-foreground antialiased font-sans selection:bg-primary/20 selection:text-primary;
     background-image: radial-gradient(hsl(var(--primary) / 0.05) 1px, transparent 1px);
-    background-size: 32px 32px;
+    background-size: 40px 40px;
+    background-attachment: fixed;
   }
   
   h1, h2, h3, h4, h5, h6 {
     @apply font-display font-bold tracking-tight;
   }
+}
+
+/* Custom Scrollbar for Chat */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: hsl(var(--border));
+  border-radius: 10px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground));
 }

@@ -1,0 +1,92 @@
+Build a full-stack AI-powered web app called "NutriAI – Smart Health & Diet Assistant".
+
+GOAL:
+Create an intelligent system where users can:
+1. Input multiple symptoms (text + selectable options)
+2. Answer follow-up questions dynamically
+3. Get predicted disease(s)
+4. Receive personalized diet recommendations (Indian diet included)
+5. Get severity level + precautions
+
+TECH STACK:
+- Frontend: React (modern UI, cards, multi-step form)
+- Backend: Python Flask API
+- ML Model: Simple trained model or rule-based logic (for now)
+- AI Layer: Use OpenAI or logic-based dynamic response generation
+
+FEATURES:
+
+STEP 1: USER INPUT
+- Allow:
+  - Multi-select symptoms (fever, cough, nausea, headache, fatigue, etc.)
+  - Text input: "Describe your symptoms"
+  - Age, gender, weight (optional but recommended)
+
+STEP 2: DYNAMIC FOLLOW-UP QUESTIONS
+- Based on symptoms, ask:
+  - Duration (since when?)
+  - Severity (mild/moderate/severe)
+  - Additional related symptoms
+Example:
+If nausea → ask vomiting? appetite loss?
+If fever → ask temperature? chills?
+
+STEP 3: DISEASE PREDICTION
+- Predict top 2–3 possible diseases:
+  Example:
+  - Viral Fever
+  - Food Poisoning
+  - Migraine
+
+STEP 4: PERSONALIZED DIET RECOMMENDATION
+Return:
+- Foods to eat (with timing: morning, lunch, dinner)
+- Foods to avoid
+- Hydration tips
+- Indian home remedies
+
+Example Output Format:
+{
+  "disease": "Food Poisoning",
+  "confidence": "Medium",
+  "diet": {
+    "morning": ["Banana", "ORS", "Light tea"],
+    "lunch": ["Khichdi", "Curd"],
+    "dinner": ["Soup", "Boiled vegetables"]
+  },
+  "avoid": ["Spicy food", "Fried food", "Milk"],
+  "tips": ["Stay hydrated", "Rest well"]
+}
+
+STEP 5: UI DESIGN
+- Clean modern green health theme
+- Multi-step form UI (like chatbot)
+- Cards + progress indicator
+- Show results in dashboard format
+
+STEP 6: API ENDPOINTS
+POST /predict
+Input:
+{
+  "symptoms": [],
+  "description": "",
+  "answers": {}
+}
+Output:
+Full disease + diet JSON
+
+STEP 7: BONUS (IMPORTANT)
+- Add "Chat with AI" option
+- Where user can type:
+  "I have nausea and headache"
+  → system responds intelligently
+
+IMPORTANT:
+- Make system dynamic (NOT hardcoded single mapping)
+- Use rule-based + AI combined logic
+- Ensure scalable structure
+
+DEPLOY:
+- Make fully deployable on Replit
+- Include requirements.txt
+- Add clear instructions to run
