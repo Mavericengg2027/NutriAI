@@ -1,369 +1,440 @@
-import { useState, useMemo } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { usePredictDisease, useGetFollowUpQuestions } from "@workspace/api-client-react";
-import { 
-  Thermometer, Wind, Frown, Brain, BatteryWarning, Mic, Activity, 
-  CircleAlert, Droplets, UtensilsCrossed, Snowflake, Droplet, 
-  HeartPulse, Orbit, Sparkles, Bone, ArrowRight, ArrowLeft, Bot
+import {
+  PlusCircle, MessageSquare, Trash2, Send, ChevronRight,
+  Stethoscope, Salad, Sparkles, ActivitySquare, RefreshCw
 } from "lucide-react";
-import { SymptomCard } from "@/components/SymptomCard";
-import { ResultsDashboard } from "@/components/ResultsDashboard";
-import { ChatPanel } from "@/components/ChatPanel";
 import { cn } from "@/lib/utils";
+import { renderMarkdown } from "@/lib/markdown";
 
-const SYMPTOM_LIST = [
-  { id: "fever", label: "Fever", icon: <Thermometer className="w-5 h-5" /> },
-  { id: "cough", label: "Cough", icon: <Wind className="w-5 h-5" /> },
-  { id: "headache", label: "Headache", icon: <Brain className="w-5 h-5" /> },
-  { id: "fatigue", label: "Fatigue", icon: <BatteryWarning className="w-5 h-5" /> },
-  { id: "nausea", label: "Nausea", icon: <Frown className="w-5 h-5" /> },
-  { id: "sore_throat", label: "Sore Throat", icon: <Mic className="w-5 h-5" /> },
-  { id: "body_ache", label: "Body Ache", icon: <Activity className="w-5 h-5" /> },
-  { id: "vomiting", label: "Vomiting", icon: <CircleAlert className="w-5 h-5" /> },
-  { id: "diarrhea", label: "Diarrhea", icon: <Droplets className="w-5 h-5" /> },
-  { id: "loss_of_appetite", label: "Loss Appetite", icon: <UtensilsCrossed className="w-5 h-5" /> },
-  { id: "chills", label: "Chills", icon: <Snowflake className="w-5 h-5" /> },
-  { id: "runny_nose", label: "Runny Nose", icon: <Droplet className="w-5 h-5" /> },
-  { id: "chest_pain", label: "Chest Pain", icon: <HeartPulse className="w-5 h-5" /> },
-  { id: "dizziness", label: "Dizziness", icon: <Orbit className="w-5 h-5" /> },
-  { id: "skin_rash", label: "Skin Rash", icon: <Sparkles className="w-5 h-5" /> },
-  { id: "joint_pain", label: "Joint Pain", icon: <Bone className="w-5 h-5" /> },
+const BASE = import.meta.env.BASE_URL;
+
+type Message = {
+  id?: number;
+  role: "user" | "assistant";
+  content: string;
+  isStreaming?: boolean;
+};
+
+type Conversation = {
+  id: number;
+  title: string;
+  createdAt: string;
+};
+
+const SAMPLE_PROMPTS = [
+  "I have fever, headache and body ache since 2 days",
+  "Suggest a diet plan for diabetes",
+  "I feel nauseous after every meal",
+  "I have been feeling very tired and dizzy lately",
 ];
 
+function TypingIndicator() {
+  return (
+    <div className="flex items-end gap-2 px-4 py-2">
+      <div className="ai-avatar">
+        <Stethoscope className="w-4 h-4" />
+      </div>
+      <div className="bubble-ai flex items-center gap-1 px-4 py-3">
+        <span className="dot" />
+        <span className="dot" style={{ animationDelay: "0.2s" }} />
+        <span className="dot" style={{ animationDelay: "0.4s" }} />
+      </div>
+    </div>
+  );
+}
+
+function AIMessage({ content, isStreaming }: { content: string; isStreaming?: boolean }) {
+  return (
+    <div className="flex items-start gap-2 px-4 py-1">
+      <div className="ai-avatar mt-1">
+        <Stethoscope className="w-4 h-4" />
+      </div>
+      <div className="bubble-ai max-w-[75%]">
+        <div
+          className="message-body"
+          dangerouslySetInnerHTML={{ __html: renderMarkdown(content) }}
+        />
+        {isStreaming && <span className="cursor" />}
+      </div>
+    </div>
+  );
+}
+
+function UserMessage({ content }: { content: string }) {
+  return (
+    <div className="flex justify-end px-4 py-1">
+      <div className="bubble-user max-w-[75%]">
+        <p className="whitespace-pre-wrap text-sm leading-relaxed">{content}</p>
+      </div>
+    </div>
+  );
+}
+
 export default function Home() {
-  const [step, setStep] = useState(1);
-  const [error, setError] = useState("");
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeId, setActiveId] = useState<number | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [input, setInput] = useState("");
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [loadingConvs, setLoadingConvs] = useState(true);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
-  // Step 1 State
-  const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>([]);
-  const [description, setDescription] = useState("");
-  const [age, setAge] = useState<string>("");
-  const [gender, setGender] = useState<string>("");
-  const [weight, setWeight] = useState<string>("");
+  const scrollToBottom = useCallback(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, []);
 
-  // Step 2 State
-  const [answers, setAnswers] = useState<Record<string, any>>({});
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages, scrollToBottom]);
 
-  // Mutations
-  const followUpMutation = useGetFollowUpQuestions({
-    mutation: {
-      onSuccess: () => {
-        setStep(2);
-        setError("");
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      },
-      onError: () => setError("Failed to load questions. Please try again.")
+  const fetchConversations = useCallback(async () => {
+    try {
+      const res = await fetch(`${BASE}api/openai/conversations`);
+      const data = await res.json();
+      setConversations(data);
+    } catch {
+      /* ignore */
+    } finally {
+      setLoadingConvs(false);
     }
-  });
+  }, []);
 
-  const predictMutation = usePredictDisease({
-    mutation: {
-      onSuccess: () => {
-        setStep(3);
-        setError("");
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      },
-      onError: () => setError("Failed to analyze symptoms. Please try again.")
+  useEffect(() => {
+    fetchConversations();
+  }, [fetchConversations]);
+
+  const loadConversation = async (id: number) => {
+    setActiveId(id);
+    setMessages([]);
+    try {
+      const res = await fetch(`${BASE}api/openai/conversations/${id}`);
+      const data = await res.json();
+      setMessages(data.messages || []);
+    } catch {
+      /* ignore */
     }
-  });
-
-  const handleToggleSymptom = (id: string) => {
-    setSelectedSymptoms(prev => 
-      prev.includes(id) ? prev.filter(s => s !== id) : [...prev, id]
-    );
-    if (error) setError("");
   };
 
-  const handleStep1Submit = () => {
-    if (selectedSymptoms.length === 0 && !description.trim()) {
-      setError("Please select at least one symptom or describe how you feel.");
-      return;
+  const deleteConversation = async (id: number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    await fetch(`${BASE}api/openai/conversations/${id}`, { method: "DELETE" });
+    setConversations((prev) => prev.filter((c) => c.id !== id));
+    if (activeId === id) {
+      setActiveId(null);
+      setMessages([]);
     }
-    followUpMutation.mutate({ data: { symptoms: selectedSymptoms } });
   };
 
-  const handleStep2Submit = () => {
-    predictMutation.mutate({
-      data: {
-        symptoms: selectedSymptoms,
-        description: description || undefined,
-        age: age ? parseInt(age) : null,
-        gender: gender || null,
-        weight: weight ? parseFloat(weight) : null,
-        answers: answers
+  const sendMessage = async (text: string, convId?: number) => {
+    const content = text.trim();
+    if (!content || isStreaming) return;
+
+    let targetId = convId ?? activeId;
+
+    if (!targetId) {
+      try {
+        const res = await fetch(`${BASE}api/openai/conversations`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: content.slice(0, 60) }),
+        });
+        const newConv: Conversation = await res.json();
+        targetId = newConv.id;
+        setActiveId(targetId);
+        setConversations((prev) => [newConv, ...prev]);
+      } catch {
+        return;
       }
-    });
+    }
+
+    setInput("");
+    setMessages((prev) => [...prev, { role: "user", content }]);
+    setIsStreaming(true);
+
+    const aiMsgIndex = messages.length + 1;
+    setMessages((prev) => [
+      ...prev,
+      { role: "assistant", content: "", isStreaming: true },
+    ]);
+
+    abortRef.current = new AbortController();
+
+    try {
+      const response = await fetch(
+        `${BASE}api/openai/conversations/${targetId}/messages`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content }),
+          signal: abortRef.current.signal,
+        }
+      );
+
+      const reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+      let accumulated = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const text = decoder.decode(value, { stream: true });
+        const lines = text.split("\n");
+        for (const line of lines) {
+          if (line.startsWith("data: ")) {
+            try {
+              const data = JSON.parse(line.slice(6));
+              if (data.content) {
+                accumulated += data.content;
+                const snapshot = accumulated;
+                setMessages((prev) => {
+                  const next = [...prev];
+                  next[next.length - 1] = {
+                    role: "assistant",
+                    content: snapshot,
+                    isStreaming: true,
+                  };
+                  return next;
+                });
+              }
+              if (data.done || data.error) {
+                const finalContent = data.error
+                  ? "Sorry, I encountered an error. Please try again."
+                  : accumulated;
+                setMessages((prev) => {
+                  const next = [...prev];
+                  next[next.length - 1] = {
+                    role: "assistant",
+                    content: finalContent,
+                    isStreaming: false,
+                  };
+                  return next;
+                });
+              }
+            } catch {
+              /* skip invalid JSON */
+            }
+          }
+        }
+      }
+    } catch (err: any) {
+      if (err.name !== "AbortError") {
+        setMessages((prev) => {
+          const next = [...prev];
+          next[next.length - 1] = {
+            role: "assistant",
+            content: "Sorry, something went wrong. Please try again.",
+            isStreaming: false,
+          };
+          return next;
+        });
+      }
+    } finally {
+      setIsStreaming(false);
+      abortRef.current = null;
+      inputRef.current?.focus();
+      // Refresh conversation list to update titles
+      if (targetId) {
+        fetchConversations();
+      }
+    }
   };
 
-  const handleReset = () => {
-    setStep(1);
-    setSelectedSymptoms([]);
-    setDescription("");
-    setAge("");
-    setGender("");
-    setWeight("");
-    setAnswers({});
-    followUpMutation.reset();
-    predictMutation.reset();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage(input);
+    }
   };
 
-  const handleChatSuggestion = (detectedSymptoms: string[]) => {
-    handleReset();
-    const validSymptoms = detectedSymptoms.filter(s => SYMPTOM_LIST.some(list => list.id === s || list.label.toLowerCase() === s.toLowerCase()));
-    // Map string labels back to IDs if necessary, assuming API returns IDs or labels we can match
-    const matchedIds = validSymptoms.map(s => {
-      const match = SYMPTOM_LIST.find(list => list.id === s || list.label.toLowerCase() === s.toLowerCase());
-      return match ? match.id : s;
-    });
-    setSelectedSymptoms(matchedIds);
-    setStep(1);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const stepProgress = useMemo(() => {
-    if (step === 1) return 33;
-    if (step === 2) return 66;
-    return 100;
-  }, [step]);
-
-  // Animation variants
-  const pageVariants = {
-    hidden: { opacity: 0, x: 20 },
-    visible: { opacity: 1, x: 0, transition: { duration: 0.4, ease: "easeOut" } },
-    exit: { opacity: 0, x: -20, transition: { duration: 0.3 } }
-  };
+  const activeConv = conversations.find((c) => c.id === activeId);
 
   return (
-    <div className="min-h-screen w-full relative pb-24">
-      {/* Background */}
-      <div className="fixed inset-0 z-0">
-        {/* landing page hero scenic soft wellness background */}
-        <img
-          src="https://images.unsplash.com/photo-1579684385127-1ef15d508118?auto=format&fit=crop&q=80&w=2000"
-          alt="Wellness Background"
-          className="w-full h-full object-cover opacity-[0.03] pointer-events-none"
-        />
-        <div className="absolute inset-0 bg-gradient-to-b from-background/80 via-background to-background" />
-      </div>
-
-      {/* Header */}
-      <header className="relative z-20 w-full border-b border-border/40 bg-background/50 backdrop-blur-md sticky top-0">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-2 cursor-pointer" onClick={handleReset}>
-            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground shadow-sm">
-              <Activity className="w-5 h-5" />
+    <div className="app-shell">
+      {/* SIDEBAR */}
+      <aside className={cn("sidebar", sidebarOpen ? "sidebar-open" : "sidebar-closed")}>
+        <div className="sidebar-header">
+          <div className="flex items-center gap-2">
+            <div className="brand-icon">
+              <Salad className="w-5 h-5" />
             </div>
-            <span className="font-display font-bold text-xl tracking-tight text-foreground">
-              Nutri<span className="text-primary">AI</span>
-            </span>
+            <div>
+              <h1 className="brand-name">NutriAI</h1>
+              <p className="brand-tag">AI Doctor</p>
+            </div>
           </div>
-          {step < 3 && (
-            <div className="flex items-center gap-4">
-              <span className="text-sm font-medium text-muted-foreground hidden sm:block">Step {step} of 3</span>
-              <div className="w-24 sm:w-32 h-2.5 bg-secondary rounded-full overflow-hidden">
-                <motion.div 
-                  initial={{ width: 0 }}
-                  animate={{ width: `${stepProgress}%` }}
-                  className="h-full bg-primary rounded-full"
-                />
-              </div>
+          <button className="sidebar-toggle" onClick={() => setSidebarOpen((v) => !v)}>
+            <ChevronRight className={cn("w-4 h-4 transition-transform", sidebarOpen ? "rotate-180" : "")} />
+          </button>
+        </div>
+
+        <button
+          className="new-chat-btn"
+          onClick={() => { setActiveId(null); setMessages([]); }}
+        >
+          <PlusCircle className="w-4 h-4" /> New Consultation
+        </button>
+
+        <div className="conv-list">
+          {loadingConvs ? (
+            <div className="flex items-center justify-center py-8 text-sidebar-muted">
+              <RefreshCw className="w-4 h-4 animate-spin mr-2" /> Loading...
+            </div>
+          ) : conversations.length === 0 ? (
+            <div className="empty-convs">
+              <MessageSquare className="w-6 h-6 mb-2 opacity-40" />
+              <p>No consultations yet</p>
+              <p className="text-xs mt-1 opacity-60">Start a new one above</p>
+            </div>
+          ) : (
+            conversations.map((conv) => (
+              <button
+                key={conv.id}
+                className={cn("conv-item", activeId === conv.id && "conv-item-active")}
+                onClick={() => loadConversation(conv.id)}
+              >
+                <MessageSquare className="w-4 h-4 shrink-0 mt-0.5 opacity-60" />
+                <span className="conv-title">{conv.title}</span>
+                <button
+                  className="delete-btn"
+                  onClick={(e) => deleteConversation(conv.id, e)}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </button>
+            ))
+          )}
+        </div>
+      </aside>
+
+      {/* MAIN CHAT */}
+      <main className="chat-main">
+        {/* Header */}
+        <div className="chat-header">
+          {!sidebarOpen && (
+            <button className="sidebar-toggle-sm" onClick={() => setSidebarOpen(true)}>
+              <ChevronRight className="w-5 h-5" />
+            </button>
+          )}
+          <div className="flex items-center gap-3">
+            <div className="chat-header-avatar">
+              <Stethoscope className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="chat-header-title">
+                {activeConv ? activeConv.title : "NutriAI Doctor"}
+              </h2>
+              <p className="online-badge">
+                <span className="online-dot" /> AI Online
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Messages */}
+        <div className="messages-area">
+          {messages.length === 0 && !isStreaming ? (
+            <div className="welcome-screen">
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.5 }}
+                className="welcome-card"
+              >
+                <div className="welcome-icon">
+                  <Sparkles className="w-10 h-10 text-brand" />
+                </div>
+                <h2 className="welcome-title">NutriAI Doctor</h2>
+                <p className="welcome-sub">
+                  Your AI-powered clinical nutrition & disease prediction assistant. Describe your symptoms or health concerns to get started.
+                </p>
+                <div className="prompt-chips">
+                  {SAMPLE_PROMPTS.map((p) => (
+                    <button
+                      key={p}
+                      className="prompt-chip"
+                      onClick={() => {
+                        setInput(p);
+                        sendMessage(p);
+                      }}
+                    >
+                      <ActivitySquare className="w-4 h-4 shrink-0" />
+                      {p}
+                    </button>
+                  ))}
+                </div>
+              </motion.div>
+            </div>
+          ) : (
+            <div className="messages-list">
+              <AnimatePresence initial={false}>
+                {messages.map((msg, i) =>
+                  msg.role === "user" ? (
+                    <motion.div
+                      key={i}
+                      initial={{ opacity: 0, x: 20 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: 0.2 }}
+                    >
+                      <UserMessage content={msg.content} />
+                    </motion.div>
+                  ) : (
+                    <motion.div
+                      key={i}
+                      initial={{ opacity: 0, x: -20 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: 0.2 }}
+                    >
+                      {msg.content || msg.isStreaming ? (
+                        <AIMessage content={msg.content} isStreaming={msg.isStreaming} />
+                      ) : null}
+                    </motion.div>
+                  )
+                )}
+              </AnimatePresence>
+              {isStreaming && messages[messages.length - 1]?.role === "user" && (
+                <TypingIndicator />
+              )}
+              <div ref={messagesEndRef} />
             </div>
           )}
         </div>
-      </header>
 
-      <main className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 md:pt-12">
-        <AnimatePresence mode="wait">
-          
-          {/* STEP 1: SYMPTOMS */}
-          {step === 1 && (
-            <motion.div key="step1" variants={pageVariants} initial="hidden" animate="visible" exit="exit" className="space-y-8">
-              <div className="text-center max-w-2xl mx-auto mb-10">
-                <h1 className="text-3xl md:text-5xl font-extrabold mb-4">How are you feeling?</h1>
-                <p className="text-muted-foreground text-lg">Select all symptoms that apply or describe them in your own words. We'll analyze them securely.</p>
-              </div>
-
-              <div className="bg-card/60 backdrop-blur-sm border border-border p-6 md:p-8 rounded-[2rem] shadow-xl shadow-black/5">
-                <h3 className="text-xl font-bold mb-4">Common Symptoms</h3>
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 md:gap-4 mb-8">
-                  {SYMPTOM_LIST.map((symp) => (
-                    <SymptomCard
-                      key={symp.id}
-                      id={symp.id}
-                      label={symp.label}
-                      icon={symp.icon}
-                      selected={selectedSymptoms.includes(symp.id)}
-                      onClick={() => handleToggleSymptom(symp.id)}
-                    />
-                  ))}
-                </div>
-
-                <div className="space-y-6 pt-6 border-t border-border">
-                  <div>
-                    <label className="block text-sm font-bold text-foreground mb-2">Describe in your own words (Optional)</label>
-                    <textarea 
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      placeholder="e.g. I woke up with a really bad headache and my throat feels scratchy when I swallow..."
-                      className="w-full p-4 rounded-xl border-2 border-border bg-background focus:border-primary focus:ring-4 focus:ring-primary/10 transition-all resize-none min-h-[120px]"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div>
-                      <label className="block text-sm font-bold text-foreground mb-2">Age</label>
-                      <input 
-                        type="number" value={age} onChange={e => setAge(e.target.value)} placeholder="Years"
-                        className="w-full px-4 py-3 rounded-xl border-2 border-border bg-background focus:border-primary transition-all"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-bold text-foreground mb-2">Gender</label>
-                      <select 
-                        value={gender} onChange={e => setGender(e.target.value)}
-                        className="w-full px-4 py-3 rounded-xl border-2 border-border bg-background focus:border-primary transition-all appearance-none"
-                      >
-                        <option value="">Select...</option>
-                        <option value="Male">Male</option>
-                        <option value="Female">Female</option>
-                        <option value="Other">Other</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-bold text-foreground mb-2">Weight</label>
-                      <input 
-                        type="number" value={weight} onChange={e => setWeight(e.target.value)} placeholder="kg"
-                        className="w-full px-4 py-3 rounded-xl border-2 border-border bg-background focus:border-primary transition-all"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {error && (
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-6 p-4 bg-destructive/10 text-destructive rounded-xl flex items-center gap-2">
-                    <CircleAlert className="w-5 h-5 shrink-0" /> <p className="text-sm font-medium">{error}</p>
-                  </motion.div>
-                )}
-
-                <div className="mt-8 flex justify-end">
-                  <button
-                    onClick={handleStep1Submit}
-                    disabled={followUpMutation.isPending}
-                    className="px-8 py-4 bg-primary text-primary-foreground rounded-xl font-bold flex items-center gap-2 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-primary/25 transition-all disabled:opacity-50 disabled:transform-none"
-                  >
-                    {followUpMutation.isPending ? "Generating Questions..." : "Next: Follow-up Questions"}
-                    {!followUpMutation.isPending && <ArrowRight className="w-5 h-5" />}
-                  </button>
-                </div>
-              </div>
-            </motion.div>
-          )}
-
-          {/* STEP 2: FOLLOW UP */}
-          {step === 2 && (
-            <motion.div key="step2" variants={pageVariants} initial="hidden" animate="visible" exit="exit" className="space-y-8">
-               <div className="text-center max-w-2xl mx-auto mb-10">
-                <h1 className="text-3xl md:text-5xl font-extrabold mb-4">Just a few more details</h1>
-                <p className="text-muted-foreground text-lg">Your answers help our AI refine its analysis for better accuracy.</p>
-              </div>
-
-              <div className="bg-card/60 backdrop-blur-sm border border-border p-6 md:p-10 rounded-[2rem] shadow-xl shadow-black/5">
-                {followUpMutation.data?.questions && followUpMutation.data.questions.length > 0 ? (
-                  <div className="space-y-8">
-                    {followUpMutation.data.questions.map((q, idx) => (
-                      <div key={q.id} className="p-6 bg-background rounded-2xl border border-border/50 shadow-sm">
-                        <label className="block text-lg font-bold text-foreground mb-4">
-                          <span className="text-primary mr-2">{idx + 1}.</span>{q.question}
-                        </label>
-                        
-                        {q.type === "select" && q.options && (
-                          <div className="flex flex-wrap gap-3">
-                            {q.options.map(opt => (
-                              <button
-                                key={opt}
-                                onClick={() => setAnswers(prev => ({ ...prev, [q.id]: opt }))}
-                                className={cn(
-                                  "px-6 py-3 rounded-xl border-2 font-medium transition-all",
-                                  answers[q.id] === opt 
-                                    ? "bg-primary/10 border-primary text-primary" 
-                                    : "bg-card border-border hover:border-primary/30 text-foreground"
-                                )}
-                              >
-                                {opt}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-
-                        {q.type === "text" && (
-                          <input 
-                            type="text" 
-                            onChange={(e) => setAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
-                            value={answers[q.id] || ""}
-                            className="w-full px-4 py-3 rounded-xl border-2 border-border focus:border-primary transition-all bg-card"
-                          />
-                        )}
-
-                        {q.type === "number" && (
-                          <input 
-                            type="number" 
-                            onChange={(e) => setAnswers(prev => ({ ...prev, [q.id]: e.target.value }))}
-                            value={answers[q.id] || ""}
-                            className="w-full max-w-xs px-4 py-3 rounded-xl border-2 border-border focus:border-primary transition-all bg-card"
-                          />
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-center py-12">
-                    <div className="w-16 h-16 bg-secondary text-secondary-foreground rounded-full flex items-center justify-center mx-auto mb-4">
-                      <Sparkles className="w-8 h-8" />
-                    </div>
-                    <h3 className="text-xl font-bold">No follow-up questions needed.</h3>
-                    <p className="text-muted-foreground mt-2">We have enough information to run the analysis.</p>
-                  </div>
-                )}
-
-                {error && (
-                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-6 p-4 bg-destructive/10 text-destructive rounded-xl flex items-center gap-2">
-                    <CircleAlert className="w-5 h-5 shrink-0" /> <p className="text-sm font-medium">{error}</p>
-                  </motion.div>
-                )}
-
-                <div className="mt-10 pt-6 border-t border-border flex items-center justify-between">
-                  <button
-                    onClick={() => setStep(1)}
-                    className="px-6 py-3 text-muted-foreground font-bold flex items-center gap-2 hover:text-foreground transition-colors"
-                  >
-                    <ArrowLeft className="w-5 h-5" /> Back
-                  </button>
-                  <button
-                    onClick={handleStep2Submit}
-                    disabled={predictMutation.isPending}
-                    className="px-8 py-4 bg-gradient-to-r from-primary to-primary/90 text-primary-foreground rounded-xl font-bold flex items-center gap-2 hover:-translate-y-0.5 shadow-lg shadow-primary/25 transition-all disabled:opacity-50 disabled:transform-none text-lg"
-                  >
-                    {predictMutation.isPending ? "Analyzing..." : "Get My Analysis"}
-                    {!predictMutation.isPending && <Sparkles className="w-5 h-5" />}
-                  </button>
-                </div>
-              </div>
-            </motion.div>
-          )}
-
-          {/* STEP 3: RESULTS */}
-          {step === 3 && predictMutation.data && (
-            <motion.div key="step3" variants={pageVariants} initial="hidden" animate="visible" exit="exit">
-              <ResultsDashboard result={predictMutation.data} onReset={handleReset} />
-            </motion.div>
-          )}
-
-        </AnimatePresence>
+        {/* Input Bar */}
+        <div className="input-bar">
+          <div className="input-wrapper">
+            <textarea
+              ref={inputRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="Ask NutriAI about your health, symptoms, or diet..."
+              rows={1}
+              disabled={isStreaming}
+              className="chat-input"
+              style={{ resize: "none" }}
+              onInput={(e) => {
+                const t = e.currentTarget;
+                t.style.height = "auto";
+                t.style.height = Math.min(t.scrollHeight, 120) + "px";
+              }}
+            />
+            <button
+              disabled={!input.trim() || isStreaming}
+              onClick={() => sendMessage(input)}
+              className="send-btn"
+            >
+              <Send className="w-5 h-5" />
+            </button>
+          </div>
+          <p className="disclaimer">
+            NutriAI provides health guidance, not medical diagnosis. Always consult a qualified doctor.
+          </p>
+        </div>
       </main>
-
-      {/* Floating Chat Component */}
-      <ChatPanel onSuggestAnalysis={handleChatSuggestion} />
     </div>
   );
 }

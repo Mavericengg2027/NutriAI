@@ -1,14 +1,15 @@
 packages:
-  "framer-motion": "For smooth step transitions, layout animations, and chat interactions"
-  "clsx": "For conditional class names"
-  "tailwind-merge": "For merging tailwind classes safely"
-  "lucide-react": "For modern iconography across the app"
+  "framer-motion": "For smooth message entering animations and typing indicators"
+  "date-fns": "For formatting timestamps in the conversation list"
+  "clsx": "Utility for constructing className strings conditionally"
+  "tailwind-merge": "Utility to merge tailwind classes without style conflicts"
+  "lucide-react": "For beautiful icons throughout the interface"
 
 images:
-  - path: "artifacts/nutri-ai/public/images/bg-health.png"
-    description: "Abstract, soft modern health and wellness background. Subtle flowing gradients in pale mint green, soft teal, and clean white. Very light and airy, reminiscent of a premium digital health clinic. Frosted glass aesthetic hints."
-    aspect_ratio: "16:9"
+  - path: "artifacts/nutri-ai/public/images/avatar-ai.png"
+    description: "A friendly, professional, abstract 3D icon representing an AI medical assistant, clean soft green and white colors, minimal and trustworthy"
+    aspect_ratio: "1:1"
 
 notes:
-  - "Assuming React Query hooks are fully generated and export standard TanStack mutation/query shapes."
-  - "The UI is built as a single page application with multiple steps managed via local state."
+  - "Using SSE for chat streaming to /api/openai/conversations/:id/messages as per instructions"
+  - "Using custom markdown rendering for AI responses to handle bolding and bullet points without extra dependencies"

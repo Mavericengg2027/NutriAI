@@ -2,7 +2,6 @@ import { Router, type IRouter } from "express";
 import {
   PredictDiseaseBody,
   GetFollowUpQuestionsBody,
-  ChatWithAIBody,
 } from "@workspace/api-zod";
 
 const router: IRouter = Router();
@@ -51,21 +50,6 @@ router.post("/follow-up", async (req, res) => {
   } catch (err) {
     req.log.error({ err }, "ML /follow-up failed");
     res.status(500).json({ error: "Service unavailable." });
-  }
-});
-
-router.post("/chat", async (req, res) => {
-  const parse = ChatWithAIBody.safeParse(req.body);
-  if (!parse.success) {
-    res.status(400).json({ error: "Invalid input." });
-    return;
-  }
-  try {
-    const { status, data } = await proxyToML("/chat", parse.data);
-    res.status(status).json(data);
-  } catch (err) {
-    req.log.error({ err }, "ML /chat failed");
-    res.status(500).json({ error: "Chat service unavailable." });
   }
 });
 
