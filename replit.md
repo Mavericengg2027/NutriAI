@@ -1,3 +1,37 @@
+# NutriAI - Smart Health Assistant
+
+## Overview
+
+AI-powered disease prediction and food recommendation web app. Users input symptoms (fever, cough, fatigue, headache) and receive an ML-based disease prediction (Flu, Cold, Migraine) with personalized food recommendations.
+
+## Architecture
+
+- **Frontend**: React + Vite (artifacts/nutri-ai) — served at `/`
+- **API Server**: Express (artifacts/api-server) — served at `/api`
+- **ML Service**: Python Flask + scikit-learn (artifacts/nutri-ai-ml) — runs on port 5001 internally
+
+## ML Model
+
+- Trained with RandomForestClassifier from scikit-learn
+- Dataset: synthetic dataset of 30 samples with features: fever, cough, fatigue, headache
+- Targets: Flu, Cold, Migraine
+- Model saved as `artifacts/nutri-ai-ml/model.pkl`
+- Training runs automatically on first startup
+
+## Food Recommendations
+
+- **Flu** → Hot Chicken Soup, Citrus Fruits, Herbal Tea, Garlic, Ginger, Honey
+- **Cold** → Ginger Tea, Warm Water with Honey, Vitamin C Rich Foods, Turmeric Milk, Broth-based Soups, Elderberry
+- **Migraine** → Almonds, Spinach, Magnesium-rich Foods, Dark Leafy Greens, Avocado, Pumpkin Seeds
+
+## Workflows
+
+- `NutriAI ML Service`: `ML_PORT=5001 python artifacts/nutri-ai-ml/app.py`
+- `artifacts/api-server: API Server`: Express API
+- `artifacts/nutri-ai: web`: React Vite frontend
+
+---
+
 # Workspace
 
 ## Overview

@@ -1,15 +1,16 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: NutriAI API specification
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: prediction
+    description: Disease prediction and food recommendations
 paths:
   /healthz:
     get:
@@ -24,6 +25,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /predict:
+    post:
+      operationId: predictDisease
+      tags: [prediction]
+      summary: Predict disease and get food recommendations
+      description: Takes symptom inputs and returns disease prediction with food recommendations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SymptomInput"
+      responses:
+        "200":
+          description: Prediction result with food recommendations
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PredictionResult"
+        "400":
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   schemas:
     HealthStatus:
@@ -33,4 +59,60 @@ components:
           type: string
       required:
         - status
-
+    SymptomInput:
+      type: object
+      properties:
+        fever:
+          type: integer
+          minimum: 0
+          maximum: 1
+          description: Whether the patient has fever (0 = No, 1 = Yes)
+        cough:
+          type: integer
+          minimum: 0
+          maximum: 1
+          description: Whether the patient has cough (0 = No, 1 = Yes)
+        fatigue:
+          type: integer
+          minimum: 0
+          maximum: 1
+          description: Whether the patient has fatigue (0 = No, 1 = Yes)
+        headache:
+          type: integer
+          minimum: 0
+          maximum: 1
+          description: Whether the patient has headache (0 = No, 1 = Yes)
+      required:
+        - fever
+        - cough
+        - fatigue
+        - headache
+    PredictionResult:
+      type: object
+      properties:
+        disease:
+          type: string
+          description: Predicted disease name
+        confidence:
+          type: number
+          description: Prediction confidence percentage
+        foods:
+          type: array
+          items:
+            type: string
+          description: Recommended foods for the predicted disease
+        description:
+          type: string
+          description: Brief description of the disease
+      required:
+        - disease
+        - confidence
+        - foods
+        - description
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
