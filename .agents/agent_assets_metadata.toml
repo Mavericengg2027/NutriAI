@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "kUxaoUKpAIY433pf4vxn7"
+uri = "file://NutriAI_Project_Report.md"
+type = "text"
+title = "NutriAI — Full Project Build Report"
