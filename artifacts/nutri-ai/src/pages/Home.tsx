@@ -278,6 +278,7 @@ export default function Home() {
           <PlusCircle className="w-4 h-4" /> New Consultation
         </button>
 
+        <p className="conv-section-label">Recent Consultations</p>
         <div className="conv-list">
           {loadingConvs ? (
             <div className="flex items-center justify-center py-8 text-sidebar-muted">
