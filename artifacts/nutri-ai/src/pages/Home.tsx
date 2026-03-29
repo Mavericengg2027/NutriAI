@@ -291,10 +291,13 @@ export default function Home() {
             </div>
           ) : (
             conversations.map((conv) => (
-              <button
+              <div
                 key={conv.id}
+                role="button"
+                tabIndex={0}
                 className={cn("conv-item", activeId === conv.id && "conv-item-active")}
                 onClick={() => loadConversation(conv.id)}
+                onKeyDown={(e) => e.key === "Enter" && loadConversation(conv.id)}
               >
                 <MessageSquare className="w-4 h-4 shrink-0 mt-0.5 opacity-60" />
                 <span className="conv-title">{conv.title}</span>
@@ -304,7 +307,7 @@ export default function Home() {
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
-              </button>
+              </div>
             ))
           )}
         </div>
