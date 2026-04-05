@@ -1,0 +1,21 @@
+# node_modules
+node_modules/
+backend/node_modules/
+frontend/node_modules/
+
+# Build outputs - will be rebuilt on deploy
+frontend/dist/
+backend/public/
+
+# Env files - add your key manually in Railway dashboard
+.env
+backend/.env
+
+# Python cache
+__pycache__/
+*.pyc
+ml/__pycache__/
+
+# Misc
+.DS_Store
+*.log

@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   PlusCircle, MessageSquare, Trash2, Send, ChevronRight,
-  Stethoscope, Salad, Sparkles, ActivitySquare, RefreshCw
+  Stethoscope, HeartPulse, Sparkles, Zap, RefreshCw, ShieldCheck
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { renderMarkdown } from "@/lib/markdown";
@@ -24,9 +24,9 @@ type Conversation = {
 
 const SAMPLE_PROMPTS = [
   "I have fever, headache and body ache since 2 days",
-  "Suggest a diet plan for diabetes",
-  "I feel nauseous after every meal",
-  "I have been feeling very tired and dizzy lately",
+  "Mujhe bukhar hai aur gala dard kar raha hai",
+  "Suggest Indian diet plan for weight loss",
+  "I feel nauseous and have loose motions since morning",
 ];
 
 function TypingIndicator() {
@@ -259,11 +259,11 @@ export default function Home() {
         <div className="sidebar-header">
           <div className="flex items-center gap-2">
             <div className="brand-icon">
-              <Salad className="w-5 h-5" />
+              <HeartPulse className="w-5 h-5" />
             </div>
             <div>
               <h1 className="brand-name">NutriAI</h1>
-              <p className="brand-tag">AI Doctor</p>
+              <p className="brand-tag">Health Assistant</p>
             </div>
           </div>
           <button className="sidebar-toggle" onClick={() => setSidebarOpen((v) => !v)}>
@@ -329,12 +329,15 @@ export default function Home() {
             </div>
             <div>
               <h2 className="chat-header-title">
-                {activeConv ? activeConv.title : "NutriAI Doctor"}
+                {activeConv ? activeConv.title : "NutriAI Health Assistant"}
               </h2>
               <p className="online-badge">
-                <span className="online-dot" /> AI Online
+                <span className="online-dot" /> AI Online • Ready to Help
               </p>
             </div>
+          </div>
+          <div className="header-badge">
+            <span className="header-pill">GPT-4 Powered</span>
           </div>
         </div>
 
@@ -348,26 +351,48 @@ export default function Home() {
                 transition={{ duration: 0.5 }}
                 className="welcome-card"
               >
-                <div className="welcome-icon">
-                  <Sparkles className="w-10 h-10 text-brand" />
-                </div>
-                <h2 className="welcome-title">NutriAI Doctor</h2>
+                <motion.div
+                  className="welcome-icon"
+                  initial={{ scale: 0.8, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ delay: 0.1, duration: 0.4, ease: "easeOut" }}
+                >
+                  <HeartPulse className="w-11 h-11" />
+                </motion.div>
+                <h2 className="welcome-title">Your AI <span>Health Assistant</span></h2>
                 <p className="welcome-sub">
-                  Your AI-powered clinical nutrition & disease prediction assistant. Describe your symptoms or health concerns to get started.
+                  Tell me your symptoms and get instant advice — possible conditions, Indian diet plan, and home remedies. No lengthy questions!
                 </p>
+                <div className="welcome-stats">
+                  <div className="stat-item">
+                    <span className="stat-value">8+</span>
+                    <span className="stat-label">Diseases</span>
+                  </div>
+                  <div className="stat-item">
+                    <span className="stat-value">100%</span>
+                    <span className="stat-label">Indian Diet</span>
+                  </div>
+                  <div className="stat-item">
+                    <span className="stat-value">Fast</span>
+                    <span className="stat-label">Responses</span>
+                  </div>
+                </div>
                 <div className="prompt-chips">
-                  {SAMPLE_PROMPTS.map((p) => (
-                    <button
+                  {SAMPLE_PROMPTS.map((p, i) => (
+                    <motion.button
                       key={p}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.2 + i * 0.07 }}
                       className="prompt-chip"
                       onClick={() => {
                         setInput(p);
                         sendMessage(p);
                       }}
                     >
-                      <ActivitySquare className="w-4 h-4 shrink-0" />
+                      <Zap className="w-3.5 h-3.5 shrink-0" />
                       {p}
-                    </button>
+                    </motion.button>
                   ))}
                 </div>
               </motion.div>
@@ -415,7 +440,7 @@ export default function Home() {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Ask NutriAI about your health, symptoms, or diet..."
+              placeholder="Describe your symptoms... (e.g. fever, body ache since 2 days)"
               rows={1}
               disabled={isStreaming}
               className="chat-input"

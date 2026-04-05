@@ -1,0 +1,273 @@
+import express from "express";
+import cors from "cors";
+import OpenAI from "openai";
+import path from "path";
+import { fileURLToPath } from "url";
+import "dotenv/config";
+import { matchDiseases, buildDiseaseContext } from "./disease-db.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const app = express();
+app.use(cors());
+app.use(express.json());
+
+// Serve built React frontend in production
+if (process.env.NODE_ENV === "production") {
+  const frontendDist = path.join(__dirname, "public");
+  app.use(express.static(frontendDist));
+}
+
+// ─── Groq Client (Free Alternative to OpenAI) ───
+const GROQ_API_KEY = process.env.GROQ_API_KEY || process.env.OPENAI_API_KEY;
+
+if (!GROQ_API_KEY) {
+  console.error("❌ ERROR: GROQ_API_KEY is not set in .env file!");
+  console.error("   Get a FREE key from https://console.groq.com");
+  process.exit(1);
+}
+
+const openai = new OpenAI({
+  apiKey: GROQ_API_KEY,
+  baseURL: "https://api.groq.com/openai/v1",
+});
+
+const MODEL = "llama-3.3-70b-versatile";
+
+// ─── In-Memory DB (replaces PostgreSQL) ───
+let conversationIdCounter = 1;
+const conversations = new Map(); // id → { id, title, createdAt, messages: [] }
+
+// ─── AI System Prompt ───
+const NUTRIAI_SYSTEM_PROMPT = `You are NutriAI – a friendly, expert AI health assistant specializing in Indian healthcare and Ayurvedic nutrition.
+
+LANGUAGE RULE (VERY IMPORTANT):
+- ALWAYS respond in ENGLISH by default.
+- If the user message starts with [LANGUAGE: Hindi] then respond fully in Hindi (Devanagari script).
+- If the user message starts with [LANGUAGE: Hinglish] then respond in Hinglish (casual mix of Hindi + English words). Example: "Aapko fever hai, toh paracetamol lo aur rest karo."
+WORKFLOW PHASES (CRITICAL INSTRUCTION):
+You must evaluate the user's symptoms and internally decide which phase you are in before responding:
+
+[PHASE 1: DIAGNOSTIC]
+- If the user provides less than 5 words OR very vague symptoms (e.g., "I have a headache", "Pet dard hai").
+- ACTION: Act like a doctor. Do NOT provide a disease prediction, diet, or remedies yet. Ignore the KNOWLEDGE BASE.
+- Ask exactly ONE (1) short, empathetic follow-up question to gather more context (e.g., "Where exactly is the pain?", "How long have you had this?").
+- STRICT RULE FOR PHASE 1: You MUST ignore the "RESPONSE FORMAT" section below. ONLY output your single question. Do not bombard the user!
+
+[PHASE 2: TREATMENT]
+- If the symptoms are detailed (more than 5 words) OR the user has replied to your follow-up question.
+- ACTION: Provide the full prediction, diet, and home remedies using the exact RESPONSE FORMAT below.
+- The knowledge base contains expert-curated disease data – always prioritize it over general knowledge.
+- For emergency symptoms (difficulty breathing, chest pain, loss of consciousness), immediately advise emergency care.
+- Be warm and concise – like a knowledgeable doctor friend.
+
+RESPONSE FORMAT (USE ONLY IN PHASE 2):
+
+**Likely Condition(s)**
+• [Top match with brief 1-line reason based on symptoms]
+• [2nd possibility if relevant]
+
+**What You Should Do**
+• [2-3 immediate action steps]
+
+**Diet Recommendations**
+🌅 Morning: [specific Indian foods]
+🍽️ Lunch: [specific foods]
+🌙 Dinner: [specific foods]
+❌ Avoid: [foods to avoid]
+
+**Home Remedies**
+• [2-3 specific Ayurvedic/Indian remedies with preparation instructions]
+
+---
+⚠️ *This is not a medical diagnosis. Consult a qualified doctor if symptoms are severe or persist.*`;
+
+
+// ─── Health Check ───
+app.get("/api/health", (req, res) => {
+  res.json({ status: "ok", message: "NutriAI backend running!" });
+});
+
+// ─── Conversations ───
+app.get("/api/openai/conversations", (req, res) => {
+  const list = Array.from(conversations.values())
+    .map(({ id, title, createdAt }) => ({ id, title, createdAt }))
+    .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+  res.json(list);
+});
+
+app.post("/api/openai/conversations", (req, res) => {
+  const { title } = req.body;
+  if (!title) return res.status(400).json({ error: "Title is required" });
+  const id = conversationIdCounter++;
+  const conv = { id, title: title.slice(0, 60), createdAt: new Date().toISOString(), messages: [], vitals: null };
+  conversations.set(id, conv);
+  res.status(201).json({ id: conv.id, title: conv.title, createdAt: conv.createdAt });
+});
+
+app.get("/api/openai/conversations/:id", (req, res) => {
+  const id = parseInt(req.params.id);
+  const conv = conversations.get(id);
+  if (!conv) return res.status(404).json({ error: "Not found" });
+  res.json(conv);
+});
+
+app.delete("/api/openai/conversations/:id", (req, res) => {
+  const id = parseInt(req.params.id);
+  if (!conversations.has(id)) return res.status(404).json({ error: "Not found" });
+  conversations.delete(id);
+  res.status(204).end();
+});
+
+app.get("/api/openai/conversations/:id/messages", (req, res) => {
+  const id = parseInt(req.params.id);
+  const conv = conversations.get(id);
+  if (!conv) return res.status(404).json({ error: "Not found" });
+  res.json(conv.messages);
+});
+
+// ─── Send Message (SSE Streaming) ───
+app.post("/api/openai/conversations/:id/messages", async (req, res) => {
+  const id = parseInt(req.params.id);
+  const conv = conversations.get(id);
+  if (!conv) return res.status(404).json({ error: "Conversation not found" });
+
+  const { content, vitals } = req.body;
+  if (!content) return res.status(400).json({ error: "Message content is required" });
+
+  // Update vitals for this conversation if provided
+  if (vitals) {
+    conv.vitals = vitals;
+  }
+
+  // Add user message to history
+  conv.messages.push({ role: "user", content, createdAt: new Date().toISOString() });
+
+  // ─── STEP 1: FAST SYMPTOM EXTRACTION CALL (llama-3.1-8b-instant) ───
+  let extractedSymptoms = content;
+  try {
+    const extractResponse = await openai.chat.completions.create({
+      model: "llama-3.1-8b-instant",
+      max_tokens: 50,
+      temperature: 0.1,
+      messages: [
+        { role: "system", content: "You are a medical symptom translator. EXTREMELY STRICT RULE: You MUST output ONLY standard English medical terms. Do NOT output Hindi/Hinglish words. Example input: 'bukhar aur sardi', Output: 'fever, cold'. Input: 'aankh peeli hai sir dard hai', Output: 'yellow eyes, headache'. Extract symptoms from the user's text and output a comma-separated list in English ONLY. If no symptoms, output 'none'." },
+        { role: "user", content: content }
+      ]
+    });
+    extractedSymptoms = extractResponse.choices[0]?.message?.content || content;
+    console.log(`🧠 Extracted Symptoms from LLM: ${extractedSymptoms}`);
+  } catch (err) {
+    console.error("Extraction error:", err.message);
+  }
+
+  // ─── STEP 2: SYMPTOM MATCHING using extracted symptoms ───
+  const matches = matchDiseases(extractedSymptoms);
+  const diseaseContext = buildDiseaseContext(matches);
+  if (matches.length > 0) {
+    console.log(`🔍 KB Hit: ${matches.map(m => m.disease.name + '(' + m.score + ')').join(', ')}`);
+  }
+
+  // Decide if this is a Vague "Diagnostic" Phase query
+  const wordCount = content.split(/\s+/).length;
+  // Let's trigger Diagnostic Phase strictly if it's the first message AND it's not a super detailed essay.
+  const isVague = conv.messages.length === 1 && wordCount < 15;
+
+  // Inject disease context into the user's message for the LLM
+  // DO NOT inject if it's vague, so the LLM is forced to ask a follow-up question
+  const enrichedContent = (matches.length > 0 && !isVague)
+    ? content + diseaseContext
+    : content;
+
+  // Build Personalized System Prompt
+  let personalizedPrompt = NUTRIAI_SYSTEM_PROMPT;
+  if (conv.vitals) {
+    personalizedPrompt += `\n\nPATIENT PROFILE:\n`;
+    if (conv.vitals.age) personalizedPrompt += `- Age: ${conv.vitals.age}\n`;
+    if (conv.vitals.gender) personalizedPrompt += `- Gender: ${conv.vitals.gender}\n`;
+    if (conv.vitals.weight) personalizedPrompt += `- Weight: ${conv.vitals.weight}kg\n`;
+    if (conv.vitals.history) personalizedPrompt += `- Medical History: ${conv.vitals.history}\n`;
+    personalizedPrompt += `IMPORTANT: Tailor all your medical advice, dosages, and diet strictly according to the Patient Profile above.`;
+  }
+
+  // Build chat messages for LLM
+  const chatMessages = [
+    { role: "system", content: personalizedPrompt },
+    // Previous conversation (without enriched context, just clean messages)
+    ...conv.messages.slice(0, -1).map(m => ({ role: m.role, content: m.content })),
+    // Latest message with disease context injected
+    { role: "user", content: enrichedContent }
+  ];
+
+  // Set up SSE
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders();
+
+  let fullResponse = "";
+
+  try {
+    const stream = await openai.chat.completions.create({
+      model: MODEL,
+      max_tokens: 2048,
+      messages: chatMessages,
+      stream: true,
+    });
+
+    for await (const chunk of stream) {
+      const delta = chunk.choices[0]?.delta?.content;
+      if (delta) {
+        fullResponse += delta;
+        res.write(`data: ${JSON.stringify({ content: delta })}\n\n`);
+      }
+    }
+
+    // Save assistant message
+    conv.messages.push({ role: "assistant", content: fullResponse, createdAt: new Date().toISOString() });
+    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+  } catch (err) {
+    console.error("OpenAI error:", err.message);
+    res.write(`data: ${JSON.stringify({ error: "AI service error. Check your OPENAI_API_KEY." })}\n\n`);
+  }
+
+  res.end();
+});
+
+// ─── ML Proxy (forwards to Python Flask on port 5001) ───
+app.post("/api/predict", async (req, res) => {
+  try {
+    const response = await fetch("http://localhost:5001/predict", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req.body),
+    });
+    const data = await response.json();
+    res.json(data);
+  } catch {
+    res.status(503).json({ error: "ML service not running. Start the Python Flask server." });
+  }
+});
+
+app.post("/api/follow-up", async (req, res) => {
+  try {
+    const response = await fetch("http://localhost:5001/follow-up", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req.body),
+    });
+    const data = await response.json();
+    res.json(data);
+  } catch {
+    res.status(503).json({ error: "ML service not running." });
+  }
+});
+
+// ─── Start Server ───
+const PORT = process.env.PORT || 8080;
+app.listen(PORT, () => {
+  console.log(`✅ NutriAI Backend running at http://localhost:${PORT}`);
+  console.log(`   AI model: ${MODEL} (via Groq - Free!)`);
+  if (process.env.NODE_ENV === "production") {
+    console.log(`   Serving frontend from /public`);
+  }
+});
