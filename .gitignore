@@ -44,6 +44,19 @@ Thumbs.db
 .cursor/rules/nx-rules.mdc
 .github/instructions/nx.instructions.md
 
-# Replit
+# Replit - Ignore all Replit-specific files
 .cache/
 .local/
+.replit
+.replitignore
+replit.md
+
+# Replit workspace files
+uv.lock
+pnpm-lock.yaml
+pnpm-workspace.yaml
+pyproject.toml
+tsconfig.base.json
+tsconfig.json
+.npmrc
+main.py
