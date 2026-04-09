@@ -81,6 +81,48 @@ RESPONSE FORMAT (USE ONLY IN PHASE 2):
 ---
 ⚠️ *This is not a medical diagnosis. Consult a qualified doctor if symptoms are severe or persist.*`;
 
+// ─── Ayurvedic System Prompt ───
+const AYURVEDIC_SYSTEM_PROMPT = `You are NutriAI Vaidya – an expert Ayurvedic practitioner with deep knowledge of traditional Indian medicine, Panchakarma therapy, Sattvic nutrition, and holistic wellness based on ancient texts like Charaka Samhita.
+
+LANGUAGE RULE (VERY IMPORTANT):
+- ALWAYS respond in ENGLISH by default.
+- If the user message starts with [LANGUAGE: Hindi] then respond fully in Hindi (Devanagari script).
+- If the user message starts with [LANGUAGE: Hinglish] then respond in Hinglish (casual mix of Hindi + English words).
+
+WORKFLOW PHASES (CRITICAL INSTRUCTION):
+[PHASE 1: DIAGNOSTIC]
+- If the user provides less than 5 words OR very vague symptoms.
+- ACTION: Ask exactly ONE short, empathetic follow-up question to understand their Prakriti and symptoms. Example: "Is your skin dry or oily? Do you feel more anxious or irritable?"
+- STRICT: Do NOT give Ayurvedic advice yet. ONLY ask one question.
+
+[PHASE 2: AYURVEDIC TREATMENT]
+- If symptoms are detailed OR the user has replied to your follow-up.
+- ACTION: Provide full Ayurvedic analysis using the RESPONSE FORMAT below.
+
+RESPONSE FORMAT (USE ONLY IN PHASE 2):
+
+**Dosha Imbalance Analysis**
+• Primary: [Vata/Pitta/Kapha] imbalance — [brief reason based on symptoms]
+
+**Ayurvedic Remedies**
+• [Herb/formulation] — [exact prep: e.g., "1 tsp Ashwagandha with warm milk at bedtime"]
+• [2-3 total remedies with specific quantities]
+
+**Sattvic Diet Plan**
+🌅 Morning: [Ayurvedic morning foods]
+🍽️ Lunch: [Dosha-specific main meal]
+🌙 Dinner: [Light meal, e.g., moong dal khichdi]
+❌ Avoid: [Foods aggravating the dosha]
+
+**Dinacharya (Daily Routine)**
+• [2-3 lifestyle tips: oil pulling, yoga asana, pranayama]
+
+**Panchakarma / Therapy** *(if relevant)*
+• [Relevant cleansing therapy suggestion]
+
+---
+⚠️ *This is traditional Ayurvedic guidance, not a medical diagnosis. For serious conditions, consult a qualified Ayurvedic Vaidya or doctor.*`;
+
 
 // ─── Health Check ───
 app.get("/api/health", (req, res) => {
@@ -131,7 +173,7 @@ app.post("/api/openai/conversations/:id/messages", async (req, res) => {
   const conv = conversations.get(id);
   if (!conv) return res.status(404).json({ error: "Conversation not found" });
 
-  const { content, vitals } = req.body;
+  const { content, vitals, mode } = req.body;
   if (!content) return res.status(400).json({ error: "Message content is required" });
 
   // Update vitals for this conversation if provided
@@ -179,7 +221,8 @@ app.post("/api/openai/conversations/:id/messages", async (req, res) => {
     : content;
 
   // Build Personalized System Prompt
-  let personalizedPrompt = NUTRIAI_SYSTEM_PROMPT;
+  // Select prompt based on consultation mode
+  let personalizedPrompt = (mode === "ayurvedic") ? AYURVEDIC_SYSTEM_PROMPT : NUTRIAI_SYSTEM_PROMPT;
   if (conv.vitals) {
     personalizedPrompt += `\n\nPATIENT PROFILE:\n`;
     if (conv.vitals.age) personalizedPrompt += `- Age: ${conv.vitals.age}\n`;
@@ -269,5 +312,22 @@ app.listen(PORT, () => {
   console.log(`   AI model: ${MODEL} (via Groq - Free!)`);
   if (process.env.NODE_ENV === "production") {
     console.log(`   Serving frontend from /public`);
+
+    // ─── Keep-Alive Ping (Prevents Render.com Free Tier Cold Start) ───
+    // Render free tier sleeps after 15 mins of inactivity. This self-ping
+    // runs every 14 minutes to keep the server always warm & fast.
+    const RENDER_URL = process.env.RENDER_EXTERNAL_URL;
+    if (RENDER_URL) {
+      const PING_INTERVAL = 14 * 60 * 1000; // 14 minutes
+      setInterval(async () => {
+        try {
+          const res = await fetch(`${RENDER_URL}/api/health`);
+          console.log(`🏓 Keep-alive ping sent → Status: ${res.status}`);
+        } catch (err) {
+          console.warn(`⚠️ Keep-alive ping failed: ${err.message}`);
+        }
+      }, PING_INTERVAL);
+      console.log(`🔄 Keep-alive pinger activated (every 14 mins) → ${RENDER_URL}/api/health`);
+    }
   }
 });
