@@ -20,7 +20,7 @@ Push the entire `local-app/` folder to a new GitHub repo.
 2. Select your repo → select `backend/` as root directory
 3. Set environment variables:
    ```
-   OPENAI_API_KEY=sk-your-key-here
+   GROQ_API_KEY=gsk_your_key_here
    NODE_ENV=production
    ```
 4. Railway auto-detects Node.js and runs `npm start`
@@ -56,7 +56,7 @@ cd frontend && npm install && npm run build && cp -r dist/* ../backend/public/
 cd backend
 npm install
 cp .env.example .env
-# Edit .env and add your OPENAI_API_KEY
+# Edit .env and add your GROQ_API_KEY
 npm run dev
 ```
 
@@ -78,8 +78,11 @@ python app.py
 
 ---
 
-## 🔑 Getting OpenAI API Key
-1. Go to [platform.openai.com](https://platform.openai.com)
+## 🔑 Getting Free Groq API Key
+1. Go to [console.groq.com](https://console.groq.com)
 2. Sign up / Login
-3. Go to API Keys → Create new key
-4. Copy the `sk-...` key into your `.env` file
+3. Go to **API Keys** → **Create API Key**
+4. Copy the `gsk_...` key into your `.env` file (or Render/Railway environment variables)
+
+## 🌐 Live Deployment
+- Hosted on Render: [https://nutriai-gcm1.onrender.com/](https://nutriai-gcm1.onrender.com/)

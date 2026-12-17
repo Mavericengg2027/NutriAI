@@ -9,9 +9,9 @@
 ## 2. Technology Stack & Why We Chose It
 *   **Frontend:** React.js, Tailwind CSS (for modern UI), Vite (for lightning-fast bundling).
 *   **Backend:** Node.js, Express.js (non-blocking architecture handles streaming server-sent events efficiently).
-*   **AI Models (via Groq API):**
-    *   `llama-3.1-8b-instant`: Used heavily for fast, logical NLP processing (like symptom extraction).
-    *   `llama-3.3-70b-versatile`: The flagship Large Language Model used as the core "Doctor Persona" for empathy, diagnosing, and drafting detailed diet plans.
+*   **AI Model (via Groq API):**
+    *   `qwen/qwen3.8-27b`: Powers both the core "Doctor / Ayurvedic Vaidya Persona" (empathy, diagnosis, Dosha & Sattvic diet plans, home remedies) and multilingual symptom extraction fallback (for Hinglish/Hindi inputs when the local KB doesn't match directly).
+    *   **Low-Latency SSE & TTFT Pipeline:** Opens SSE immediately with `X-Accel-Buffering: no` and `: connected` + 15s keep-alive heartbeats, checks the local regex Knowledge Base (`disease-db.js`) in <1 ms first, and skips unnecessary LLM extraction calls when English symptoms already match.
 *   **Why Groq over OpenAI?** We utilized Groq's Language Processing Units (LPUs) because they are drastically faster than traditional GPUs and operate at around 800 tokens per second. This gives the app a real-time conversational flair without lag, and circumvents strict rate-limit errors found on standard OpenAI free API tiers.
 
 ---
@@ -23,11 +23,10 @@ When a user types: *"Mera pet dard hai"* (My stomach hurts), here is the entire 
 ### Step 1: Pre-processing & Language Control
 The message is sent to the Node.js backend alongside their **Patient Vitals** (Age, Gender, Medical History) extracted from the frontend profile section. Language tags like `[LANGUAGE: Hindi]` are embedded unseen to force the AI to respect regional boundaries natively.
 
-### Step 2: The NLP Extractor Pipeline
-Before any diagnosis happens, the backend silently calls `llama-3.1-8b-instant`.
-*   **Why?** Users speak in slang/Hinglish (e.g., "Ghutan me dard").
-*   **Action:** The 8B model acts purely as a translator and isolates standard medical terms.
-*   **Output:** `"stomach pain"`.
+### Step 2: Fast KB Lookup & NLP Extractor Pipeline
+Before calling an LLM extractor, the backend strips the `[LANGUAGE: ...]` tag and runs a <1 ms local KB match (`disease-db.js`). Only when the query is detailed and has no direct English KB match (e.g., Hinglish slang like *"Ghutan me dard"* or *"bukhar aur aankh peeli hai"*) does the backend silently call `qwen/qwen3.8-27b` (`EXTRACT_MODEL`).
+*   **Why?** Avoids extra LLM round-trip latency on direct English queries while accurately translating Hindi/Hinglish symptoms into standard English medical terms.
+*   **Output:** `"stomach pain"` or `"fever, yellow eyes"`.
 
 ### Step 3: Vagueness Check & Agentic Logic
 If the user's message is too short or their first query is vague (e.g., just "Headache" or "Pet dard"), the backend enforces a **Phase 1: Diagnostic State**:
@@ -41,7 +40,7 @@ Once the symptoms are detailed (Phase 2), the extracted terms are passed to `dis
 *   **Action:** Symptoms like `"back pain"` map explicitly to their high-weight key-symptoms (e.g., *Sciatica*). The top matched diseases are injected directly into the LLM's system prompt to limit hallucination.
 
 ### Step 5: Final LLM Generation (Treatment Phase)
-Finally, `llama-3.3-70b-versatile` receives the precise context: *[User Vitals + Mapped Diseases + Extracted Context]*. It streams the response back to the UI containing:
+Finally, `qwen/qwen3.8-27b` receives the precise context: *[User Vitals + Consultation Mode (Clinical/Ayurvedic) + Mapped Diseases + Extracted Context]*. It streams the response back via SSE (`ttftMs` tracked) containing:
 1. Likely Conditions
 2. Diet Recommendations (Lunch/Dinner/Avoid)
 3. Customized Home Remedies 
@@ -49,7 +48,7 @@ Finally, `llama-3.3-70b-versatile` receives the precise context: *[User Vitals +
 ---
 
 ## 4. Key Differentiators to Pitch to Teachers
-1.  **Not Just API Wrappers:** We didn't just plug in ChatGPT. We built a **Routing State Machine** containing an Extractor Model and a Generator Model.
+1.  **Not Just API Wrappers:** We didn't just plug in ChatGPT. We built a **Routing State Machine** with a fast local RAG matcher, conditional multilingual NLP extraction, Dual Clinical/Ayurvedic modes, and an integrated BMI calculator.
 2.  **No Hallucinations:** Most ChatGPT projects hallucinate medical answers. By strictly embedding a verified database (`disease-db.js`) and forcing the LLM to prioritize it, we built a highly safe **RAG (Retrieval-Augmented Generation) engine**.
 3.  **Cross-Language Standardization:** The system accepts Hinglish input but standardizes everything structurally on the backend, making the DB search language-agnostic. 
 4.  **Context-Aware Patient Profiles:** Diet recommendations morph dynamically based on the User Profile (e.g., if a user is Diabetic, the diet logic adjusts implicitly).

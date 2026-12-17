@@ -67,4 +67,6 @@ cp -r dist/* ../backend/public/
    - Key: `NODE_ENV` | Value: `production`
 6. Click **Create Web Service**. 
 
-🎉 **Wait 2 minutes and your app will be LIVE!** Render will give you a link like `https://nutriai-xxxx.onrender.com`. Share this link with your teachers and friends!
+🎉 **Your app is LIVE!**
+- **Live Render URL:** [https://nutriai-gcm1.onrender.com/](https://nutriai-gcm1.onrender.com/)
+- **Automated Keep-Alive:** `.github/workflows/keep-alive.yml` pings `https://nutriai-gcm1.onrender.com/api/health` every 10 minutes via GitHub Actions so the free-tier Render instance stays warm.

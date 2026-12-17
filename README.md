@@ -2,13 +2,16 @@
 
 # 🏥 NutriAI — AI-Powered Indian Health Assistant
 
-**An intelligent health chatbot that diagnoses symptoms, suggests personalized Indian diet plans, and recommends Ayurvedic home remedies.**
+**An intelligent health chatbot that diagnoses symptoms, suggests personalized Indian diet plans, calculates BMI, and recommends Ayurvedic home remedies.**
 
+### 🌐 Live App: [https://nutriai-gcm1.onrender.com/](https://nutriai-gcm1.onrender.com/)
+
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Render-46E3B7?style=for-the-badge&logo=render)](https://nutriai-gcm1.onrender.com/)
 [![GitHub](https://img.shields.io/badge/GitHub-NutriAI-181717?style=for-the-badge&logo=github)](https://github.com/Mavericengg2027/NutriAI)
 [![Node.js](https://img.shields.io/badge/Node.js-Express-339933?style=for-the-badge&logo=nodedotjs)](https://nodejs.org)
 [![Python](https://img.shields.io/badge/Python-Flask-3776AB?style=for-the-badge&logo=python)](https://python.org)
 [![React](https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&logo=react)](https://reactjs.org)
-[![Groq](https://img.shields.io/badge/AI-Groq%20Llama%203.3-FF6B35?style=for-the-badge)](https://groq.com)
+[![Groq](https://img.shields.io/badge/AI-Groq%20Qwen%203.8%2027B-FF6B35?style=for-the-badge)](https://groq.com)
 
 </div>
 
@@ -33,12 +36,15 @@ NutriAI is an AI-powered health assistant designed specifically for **Indian use
 | Feature | Description |
 |---------|-------------|
 | 🤖 **Agentic AI Diagnosis** | Two-phase workflow — asks follow-up if vague, gives full report if detailed |
+| 🌿 **Dual Consultation Mode** | Toggle between **Clinical Mode** and **Ayurvedic Mode** (Dosha analysis, herbs, Sattvic diet, Panchakarma) |
+| ⚖️ **BMI Calculator** | Interactive modal with gauge, color-coded categories, and Indian health tips |
 | 🌐 **Multilingual** | Responds in English, Hindi (हिंदी), or Hinglish |
-| ⚡ **Real-time Streaming** | Responses appear token-by-token (like ChatGPT) via SSE |
+| ⚡ **Low-Latency SSE Streaming** | Instant SSE open, heartbeat keep-alive, fast KB match, and real-time token streaming via Groq |
 | 👤 **Patient Profile** | Personalize advice with age, gender, weight, medical history |
 | 📚 **16 Indian Diseases** | Dengue, Malaria, Typhoid, Jaundice, Diabetes, and more |
-| 🌿 **Ayurvedic Remedies** | Traditional Indian home remedies for every condition |
+| ⚠️ **AI Disclaimer Banner** | Clear medical-guidance disclaimer shown on every AI response |
 | 💬 **Chat History** | Multiple consultations saved in sidebar |
+| 🔄 **24/7 Keep-Alive** | Automated GitHub Actions cron pinging `/api/health` every 10 minutes |
 | 📱 **Responsive Design** | Works on mobile and desktop |
 
 ---
@@ -56,8 +62,8 @@ NutriAI is an AI-powered health assistant designed specifically for **Indian use
 │                     Port 8080                           │
 │  ┌─────────────────┐    ┌──────────────────────────┐   │
 │  │  Disease KB     │    │    Groq API (Free LLM)   │   │
-│  │  disease-db.js  │    │  llama-3.3-70b (Main)    │   │
-│  │  16 diseases    │    │  llama-3.1-8b (Extract)  │   │
+│  │  disease-db.js  │    │  qwen/qwen3.8-27b        │   │
+│  │  16 diseases    │    │  (Main + Fallback Ext.)  │   │
 │  └─────────────────┘    └──────────────────────────┘   │
 └────────────────────────┬────────────────────────────────┘
                          │ Proxy /api/predict
@@ -83,9 +89,9 @@ NutriAI is an AI-powered health assistant designed specifically for **Indian use
 - **SSE (Server-Sent Events)** — Real-time streaming
 
 ### AI / ML
-- **Groq API** (FREE) — `llama-3.3-70b-versatile` for responses
-- **Groq API** (FAST) — `llama-3.1-8b-instant` for symptom extraction
-- **Python Flask** — Rule-based ML microservice
+- **Groq API** (FREE) — `qwen/qwen3.8-27b` for Clinical & Ayurvedic responses (and Hinglish/Hindi symptom extraction fallback)
+- **Fast Local KB Matcher** — Zero-latency word-boundary regex scoring (`disease-db.js`) checked before LLM extraction to minimize TTFT
+- **Python Flask** — Rule-based ML microservice (`local-app/ml/`, optional)
 - **scikit-learn** — RandomForestClassifier model
 
 ---
@@ -94,23 +100,26 @@ NutriAI is an AI-powered health assistant designed specifically for **Indian use
 
 ```
 NutriAI/
+├── .github/workflows/
+│   └── keep-alive.yml         ← Pings Render /api/health every 10 mins
 └── local-app/
     ├── backend/
-    │   ├── server.js          ← Express API + AI orchestration
+    │   ├── server.js          ← Express API + SSE streaming + AI orchestration
     │   ├── disease-db.js      ← 16 Indian diseases knowledge base
+    │   ├── public/            ← Built React frontend served in production
     │   ├── .env.example       ← Environment variables template
     │   └── package.json
     │
     ├── frontend/
     │   ├── src/
-    │   │   ├── pages/Home.jsx ← Main chat interface
-    │   │   ├── index.css      ← All styles (dark mode)
+    │   │   ├── pages/Home.jsx ← Main chat interface + Ayurvedic mode + BMI modal
+    │   │   ├── index.css      ← Custom dark & saffron-ayurvedic styling
     │   │   └── utils.js       ← Markdown renderer
     │   ├── index.html
     │   └── package.json
     │
     └── ml/
-        ├── app.py             ← Flask prediction API
+        ├── app.py             ← Flask prediction API (optional)
         ├── disease_data.py    ← Medical rules & symptom maps
         ├── train_model.py     ← Model training script
         ├── model.pkl          ← Pre-trained RandomForest
@@ -121,13 +130,14 @@ NutriAI/
 
 ## 🤖 How the AI Works
 
-NutriAI uses a **3-step intelligent pipeline**:
+NutriAI uses a **low-latency 3-step pipeline** optimized for fast Time-To-First-Token (TTFT):
 
 ```
-User Input → [Step 1] Symptom Extraction (8B model, fast)
-           → [Step 2] Knowledge Base Matching (regex scoring)
-           → [Step 3] Response Generation (70B model, smart)
-           → Streamed back to user in real-time
+User Input → [SSE Open] Immediate headers + `: connected` heartbeat
+           → [Step 1] Fast Local KB Match (regex scoring, <1 ms)
+           → [Step 2] LLM Symptom Extraction (only if non-vague & no direct KB hit)
+           → [Step 3] Response Generation (qwen/qwen3.8-27b via Groq)
+           → Streamed back token-by-token to the UI
 ```
 
 ### Two-Phase Diagnostic Workflow
@@ -215,6 +225,8 @@ python app.py
 
 ## 🌍 Deployment
 
+**Live Production URL:** [https://nutriai-gcm1.onrender.com/](https://nutriai-gcm1.onrender.com/)
+
 ### Deploy on Render.com (FREE)
 1. Go to [render.com](https://render.com) → New → Web Service
 2. Connect this GitHub repo
@@ -232,7 +244,10 @@ python app.py
    - `GROQ_API_KEY` → your key
    - `NODE_ENV` → `production`
 
-5. Before deploying, build the frontend:
+5. Keep-Alive Automation:
+   - `.github/workflows/keep-alive.yml` pings `/api/health` every 10 minutes via GitHub Actions to keep the Render free-tier service warm.
+
+6. Before deploying frontend UI changes, rebuild `public/`:
 ```bash
 cd local-app/frontend
 npm run build
@@ -260,10 +275,10 @@ git add . && git commit -m "built frontend" && git push
 
 | Metric | Value |
 |--------|-------|
-| Total Lines of Code | ~2,623 |
 | Diseases in Knowledge Base | 16 |
+| Consultation Modes | 2 (Clinical + Ayurvedic) |
 | Supported Languages | 3 (English, Hindi, Hinglish) |
-| AI Models Used | 2 (Groq 70B + 8B) |
+| AI Model | `qwen/qwen3.8-27b` (via Groq) |
 | API Cost | **FREE** (Groq free tier) |
 
 ---
