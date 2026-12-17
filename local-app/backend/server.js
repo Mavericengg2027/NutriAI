@@ -31,7 +31,7 @@ const openai = new OpenAI({
   baseURL: "https://api.groq.com/openai/v1",
 });
 
-const MODEL = "llama-3.3-70b-versatile";
+const MODEL = "qwen/qwen3.8-27b";
 
 // ─── In-Memory DB (replaces PostgreSQL) ───
 let conversationIdCounter = 1;
@@ -188,7 +188,7 @@ app.post("/api/openai/conversations/:id/messages", async (req, res) => {
   let extractedSymptoms = content;
   try {
     const extractResponse = await openai.chat.completions.create({
-      model: "llama-3.1-8b-instant",
+      model: "openai/gpt-oss-20b",
       max_tokens: 50,
       temperature: 0.1,
       messages: [
