@@ -32,6 +32,7 @@ const openai = new OpenAI({
 });
 
 const MODEL = "qwen/qwen3.8-27b";
+const EXTRACT_MODEL = "qwen/qwen3.8-27b";
 
 // ─── In-Memory DB (replaces PostgreSQL) ───
 let conversationIdCounter = 1;
@@ -126,7 +127,11 @@ RESPONSE FORMAT (USE ONLY IN PHASE 2):
 
 // ─── Health Check ───
 app.get("/api/health", (req, res) => {
-  res.json({ status: "ok", message: "NutriAI backend running!" });
+  res.json({
+    status: "ok",
+    message: "NutriAI backend running!",
+    uptimeSeconds: Math.round(process.uptime()),
+  });
 });
 
 // ─── Conversations ───
@@ -184,35 +189,67 @@ app.post("/api/openai/conversations/:id/messages", async (req, res) => {
   // Add user message to history
   conv.messages.push({ role: "user", content, createdAt: new Date().toISOString() });
 
-  // ─── STEP 1: FAST SYMPTOM EXTRACTION CALL (llama-3.1-8b-instant) ───
-  let extractedSymptoms = content;
-  try {
-    const extractResponse = await openai.chat.completions.create({
-      model: "openai/gpt-oss-20b",
-      max_tokens: 50,
-      temperature: 0.1,
-      messages: [
-        { role: "system", content: "You are a medical symptom translator. EXTREMELY STRICT RULE: You MUST output ONLY standard English medical terms. Do NOT output Hindi/Hinglish words. Example input: 'bukhar aur sardi', Output: 'fever, cold'. Input: 'aankh peeli hai sir dard hai', Output: 'yellow eyes, headache'. Extract symptoms from the user's text and output a comma-separated list in English ONLY. If no symptoms, output 'none'." },
-        { role: "user", content: content }
-      ]
-    });
-    extractedSymptoms = extractResponse.choices[0]?.message?.content || content;
-    console.log(`🧠 Extracted Symptoms from LLM: ${extractedSymptoms}`);
-  } catch (err) {
-    console.error("Extraction error:", err.message);
+  // Open SSE stream immediately for instant TTFB and anti-buffering across proxies
+  const reqStart = Date.now();
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders();
+  res.write(": connected\n\n");
+
+  const streamAbort = new AbortController();
+  const heartbeat = setInterval(() => {
+    if (!res.writableEnded) {
+      res.write(": ping\n\n");
+    }
+  }, 15000);
+
+  res.on("close", () => {
+    clearInterval(heartbeat);
+    if (!res.writableFinished) {
+      streamAbort.abort();
+    }
+  });
+
+  // Strip optional [LANGUAGE: ...] tag before word-count and local KB check
+  const cleanText = content.replace(/^\[LANGUAGE:\s*[^\]]+\]\s*/i, "").trim();
+  const wordCount = cleanText ? cleanText.split(/\s+/).length : 0;
+  // Trigger Diagnostic Phase if first message is brief/vague
+  const isVague = conv.messages.length === 1 && wordCount < 15;
+
+  // ─── STEP 1 & 2: FAST LOCAL KB MATCH FIRST, LLM EXTRACTION ONLY IF NEEDED ───
+  let matches = isVague ? [] : matchDiseases(cleanText);
+
+  if (!isVague && matches.length === 0) {
+    let extractedSymptoms = cleanText;
+    try {
+      const extractResponse = await openai.chat.completions.create(
+        {
+          model: EXTRACT_MODEL,
+          max_tokens: 50,
+          temperature: 0.1,
+          messages: [
+            { role: "system", content: "You are a medical symptom translator. EXTREMELY STRICT RULE: You MUST output ONLY standard English medical terms. Do NOT output Hindi/Hinglish words. Example input: 'bukhar aur sardi', Output: 'fever, cold'. Input: 'aankh peeli hai sir dard hai', Output: 'yellow eyes, headache'. Extract symptoms from the user's text and output a comma-separated list in English ONLY. If no symptoms, output 'none'." },
+            { role: "user", content: cleanText }
+          ]
+        },
+        { signal: streamAbort.signal }
+      );
+      extractedSymptoms = extractResponse.choices[0]?.message?.content?.trim() || cleanText;
+      console.log(`🧠 Extracted Symptoms from LLM: ${extractedSymptoms}`);
+      matches = matchDiseases(extractedSymptoms);
+    } catch (err) {
+      if (err.name !== "AbortError") {
+        console.error("Extraction error:", err.message);
+      }
+    }
   }
 
-  // ─── STEP 2: SYMPTOM MATCHING using extracted symptoms ───
-  const matches = matchDiseases(extractedSymptoms);
   const diseaseContext = buildDiseaseContext(matches);
   if (matches.length > 0) {
     console.log(`🔍 KB Hit: ${matches.map(m => m.disease.name + '(' + m.score + ')').join(', ')}`);
   }
-
-  // Decide if this is a Vague "Diagnostic" Phase query
-  const wordCount = content.split(/\s+/).length;
-  // Let's trigger Diagnostic Phase strictly if it's the first message AND it's not a super detailed essay.
-  const isVague = conv.messages.length === 1 && wordCount < 15;
 
   // Inject disease context into the user's message for the LLM
   // DO NOT inject if it's vague, so the LLM is forced to ask a follow-up question
@@ -241,39 +278,48 @@ app.post("/api/openai/conversations/:id/messages", async (req, res) => {
     { role: "user", content: enrichedContent }
   ];
 
-  // Set up SSE
-  res.setHeader("Content-Type", "text/event-stream");
-  res.setHeader("Cache-Control", "no-cache");
-  res.setHeader("Connection", "keep-alive");
-  res.flushHeaders();
-
   let fullResponse = "";
+  let ttftMs = null;
 
   try {
-    const stream = await openai.chat.completions.create({
-      model: MODEL,
-      max_tokens: 2048,
-      messages: chatMessages,
-      stream: true,
-    });
+    const stream = await openai.chat.completions.create(
+      {
+        model: MODEL,
+        max_tokens: 2048,
+        messages: chatMessages,
+        stream: true,
+      },
+      { signal: streamAbort.signal }
+    );
 
     for await (const chunk of stream) {
+      if (streamAbort.signal.aborted || res.writableEnded) break;
       const delta = chunk.choices[0]?.delta?.content;
       if (delta) {
+        if (ttftMs === null) {
+          ttftMs = Date.now() - reqStart;
+          console.log(`⚡ TTFT: ${ttftMs}ms`);
+        }
         fullResponse += delta;
         res.write(`data: ${JSON.stringify({ content: delta })}\n\n`);
       }
     }
 
-    // Save assistant message
-    conv.messages.push({ role: "assistant", content: fullResponse, createdAt: new Date().toISOString() });
-    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+    if (!streamAbort.signal.aborted && !res.writableEnded) {
+      conv.messages.push({ role: "assistant", content: fullResponse, createdAt: new Date().toISOString() });
+      res.write(`data: ${JSON.stringify({ done: true, ttftMs })}\n\n`);
+    }
   } catch (err) {
-    console.error("OpenAI error:", err.message);
-    res.write(`data: ${JSON.stringify({ error: "AI service error. Check your OPENAI_API_KEY." })}\n\n`);
+    if (err.name !== "AbortError" && !res.writableEnded) {
+      console.error("OpenAI error:", err.message);
+      res.write(`data: ${JSON.stringify({ error: "AI service error. Check your OPENAI_API_KEY." })}\n\n`);
+    }
+  } finally {
+    clearInterval(heartbeat);
+    if (!res.writableEnded) {
+      res.end();
+    }
   }
-
-  res.end();
 });
 
 // ─── ML Proxy (forwards to Python Flask on port 5001) ───
@@ -314,11 +360,11 @@ app.listen(PORT, () => {
     console.log(`   Serving frontend from /public`);
 
     // ─── Keep-Alive Ping (Prevents Render.com Free Tier Cold Start) ───
-    // Render free tier sleeps after 15 mins of inactivity. This self-ping
-    // runs every 14 minutes to keep the server always warm & fast.
+    // Render free tier sleeps after 15 mins of inactivity. Ping every 10 minutes
+    // (pair with an external monitor like UptimeRobot on /api/health for 24/7 uptime).
     const RENDER_URL = process.env.RENDER_EXTERNAL_URL;
     if (RENDER_URL) {
-      const PING_INTERVAL = 14 * 60 * 1000; // 14 minutes
+      const PING_INTERVAL = 10 * 60 * 1000; // 10 minutes
       setInterval(async () => {
         try {
           const res = await fetch(`${RENDER_URL}/api/health`);
@@ -327,7 +373,7 @@ app.listen(PORT, () => {
           console.warn(`⚠️ Keep-alive ping failed: ${err.message}`);
         }
       }, PING_INTERVAL);
-      console.log(`🔄 Keep-alive pinger activated (every 14 mins) → ${RENDER_URL}/api/health`);
+      console.log(`🔄 Keep-alive pinger activated (every 10 mins) → ${RENDER_URL}/api/health`);
     }
   }
 });
